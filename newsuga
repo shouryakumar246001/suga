@@ -1,0 +1,456 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Sign Language Toolkit</title>
+    <!-- Tailwind CSS for styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts for a modern look -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+    <!-- MediaPipe libraries for hand tracking -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/control_utils/control_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background: #000000;
+            background-image: 
+                radial-gradient(circle at 25% 25%, rgba(0, 255, 255, 0.2) 0%, rgba(0, 255, 255, 0) 25%),
+                radial-gradient(circle at 75% 75%, rgba(255, 0, 255, 0.2) 0%, rgba(255, 0, 255, 0) 25%);
+            animation: background-pan 20s linear infinite;
+        }
+
+        @keyframes background-pan {
+            0% { background-position: 0% 0%; }
+            100% { background-position: 100% 100%; }
+        }
+
+        .font-rajdhani {
+            font-family: 'Rajdhani', sans-serif;
+        }
+
+        /* Glassmorphism Effect */
+        .glassmorphic {
+            background: rgba(17, 24, 39, 0.6);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        /* Neon Tab Styling */
+        .tab-btn {
+            color: #9ca3af;
+            position: relative;
+            transition: color 0.3s ease;
+        }
+        .tab-btn:after {
+            content: '';
+            position: absolute;
+            bottom: -4px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 0;
+            height: 2px;
+            background-color: #06b6d4;
+            transition: width 0.3s ease;
+            box-shadow: 0 0 10px #06b6d4, 0 0 20px #06b6d4;
+        }
+        .tab-btn.tab-active {
+            color: #06b6d4;
+        }
+        .tab-btn.tab-active:after {
+            width: 80%;
+        }
+
+        /* Neon Button */
+        .neon-btn {
+            box-shadow: 0 0 5px #06b6d4, 0 0 15px #06b6d4, 0 0 25px #06b6d4, inset 0 0 5px #06b6d4;
+            transition: box-shadow 0.3s ease, transform 0.2s ease;
+        }
+        .neon-btn:hover {
+            transform: scale(1.05);
+            box-shadow: 0 0 10px #06b6d4, 0 0 25px #06b6d4, 0 0 50px #06b6d4, inset 0 0 10px #06b6d4;
+        }
+        
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar { width: 8px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb {
+            background: #0891b2;
+            border-radius: 10px;
+        }
+        ::-webkit-scrollbar-thumb:hover { background: #06b6d4; }
+
+        /* Animation for sign images */
+        @keyframes fadeIn {
+            from { opacity: 0; transform: scale(0.8); }
+            to { opacity: 1; transform: scale(1); }
+        }
+        .sign-image {
+            animation: fadeIn 0.5s ease forwards;
+        }
+        
+        /* Loader */
+        .loader {
+            border-color: rgba(255,255,255,0.2);
+            border-top-color: #06b6d4;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
+    </style>
+</head>
+<body class="text-gray-200 flex flex-col items-center min-h-screen p-4 md:p-6">
+
+    <div class="w-full max-w-7xl mx-auto">
+        <header class="text-center mb-8">
+            <h1 class="text-5xl md:text-7xl font-rajdhani font-bold text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 via-sky-400 to-fuchsia-500 animate-pulse">
+                AI Sign Language Toolkit
+            </h1>
+            <p id="auth-status" class="text-cyan-400 mt-2 font-rajdhani text-lg">Connecting to backend...</p>
+        </header>
+
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <!-- Main Toolkit Column -->
+            <div class="lg:col-span-2">
+                <main class="glassmorphic rounded-2xl shadow-2xl p-4 md:p-6 overflow-hidden">
+                    <!-- Tab Controls -->
+                    <div class="flex justify-center border-b border-gray-700 mb-6">
+                        <button data-tab="gesture" class="tab-btn tab-active font-rajdhani text-xl px-6 py-2">Gesture to Text</button>
+                        <button data-tab="text" class="tab-btn font-rajdhani text-xl px-6 py-2">Text to Sign</button>
+                        <button data-tab="speech" class="tab-btn font-rajdhani text-xl px-6 py-2">Speech to Sign</button>
+                    </div>
+
+                    <!-- Panel 1: Gesture to Text -->
+                    <div id="gesture-panel" class="tab-panel">
+                        <div class="relative w-full aspect-video rounded-lg overflow-hidden flex items-center justify-center bg-black border-2 border-dashed border-cyan-500/30">
+                            <video class="hidden" id="webcam"></video>
+                            <canvas id="outputCanvas" class="w-full h-full absolute top-0 left-0"></canvas>
+                            <div id="loadingIndicator" class="absolute z-20 text-center">
+                                <div class="loader ease-linear rounded-full border-8 h-24 w-24 mx-auto mb-4"></div>
+                                <p class="text-lg font-medium text-gray-300">Loading AI Model...</p>
+                            </div>
+                            <button id="startButton" class="hidden absolute z-20 neon-btn bg-cyan-500/80 text-white font-bold py-3 px-6 rounded-lg">Start Camera</button>
+                        </div>
+                        <div id="resultContainer" class="mt-4 text-center bg-black/30 p-4 rounded-lg hidden">
+                            <p class="text-cyan-400 font-rajdhani text-lg mb-1">LIVE GESTURE</p>
+                            <p id="gestureOutput" class="text-3xl md:text-5xl font-bold text-white h-14 flex items-center justify-center">Show a gesture!</p>
+                        </div>
+                    </div>
+
+                    <!-- Panel 2: Text to Sign -->
+                    <div id="text-panel" class="tab-panel hidden">
+                        <div class="flex flex-col space-y-4">
+                            <textarea id="textInput" rows="4" class="w-full bg-gray-900/50 border border-gray-700 rounded-lg p-3 focus:ring-2 focus:ring-cyan-500 focus:outline-none transition" placeholder="Type something..."></textarea>
+                            <button id="translateTextBtn" class="neon-btn bg-cyan-500/80 text-white font-bold py-3 px-6 rounded-lg self-center">Translate</button>
+                            <div class="w-full bg-black/30 p-4 rounded-lg min-h-[150px]">
+                                <p class="text-cyan-400 font-rajdhani text-lg mb-2">SIGN OUTPUT</p>
+                                <div id="textSignOutput" class="flex items-center space-x-2 overflow-x-auto pb-2"><p class="text-gray-500">Signs appear here...</p></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Panel 3: Speech to Sign -->
+                    <div id="speech-panel" class="tab-panel hidden">
+                        <div class="flex flex-col items-center space-y-4">
+                            <button id="speechBtn" class="bg-blue-600/80 text-white font-bold py-4 px-8 rounded-full shadow-lg transition-all duration-300 ease-in-out flex items-center space-x-3 neon-btn">
+                                <svg class="w-6 h-6" fill="currentColor" viewBox="0 0 20 20"><path d="M7 4a3 3 0 016 0v6a3 3 0 11-6 0V4z"></path><path fill-rule="evenodd" d="M5.5 8.5A.5.5 0 016 8v2a4 4 0 008 0V8a.5.5 0 011 0v2a5 5 0 01-4.5 4.975V17h3a.5.5 0 010 1h-7a.5.5 0 010-1h3v-2.025A5 5 0 015 10V8a.5.5 0 01.5-.5z" clip-rule="evenodd"></path></svg>
+                                <span id="speechBtnText" class="font-rajdhani text-lg">Start Listening</span>
+                            </button>
+                            <div class="w-full bg-black/30 p-4 rounded-lg text-center">
+                                <p class="text-cyan-400 font-rajdhani text-lg mb-1">TRANSCRIBED TEXT</p>
+                                <p id="transcribedText" class="text-xl font-medium min-h-[30px]">...</p>
+                            </div>
+                            <div class="w-full bg-black/30 p-4 rounded-lg min-h-[150px]">
+                                <p class="text-cyan-400 font-rajdhani text-lg mb-2">SIGN OUTPUT</p>
+                                <div id="speechSignOutput" class="flex items-center space-x-2 overflow-x-auto pb-2"><p class="text-gray-500">Signs appear here...</p></div>
+                            </div>
+                        </div>
+                    </div>
+                </main>
+            </div>
+
+            <!-- History Column -->
+            <div class="lg:col-span-1">
+                <div class="glassmorphic rounded-2xl shadow-2xl p-4 md:p-6 h-full">
+                    <h2 class="text-2xl font-rajdhani font-bold text-cyan-400 border-b-2 border-cyan-500/30 pb-2 mb-4">Translation History</h2>
+                    <div id="historyContainer" class="space-y-3 overflow-y-auto max-h-[600px] pr-2">
+                        <p class="text-gray-500 text-center py-8">Your saved translations will appear here.</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script type="module">
+        // --- Firebase SDK Imports ---
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+        import { getAuth, onAuthStateChanged, signInWithCustomToken, signInAnonymously } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+        import { getFirestore, collection, addDoc, query, orderBy, onSnapshot, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+        
+        // --- Canvas Environment Variables ---
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+        const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : null;
+        const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+
+        // --- Firebase Initialization ---
+        let app, auth, db;
+        let userId = null;
+        const authStatus = document.getElementById('auth-status');
+        
+        if (firebaseConfig) {
+            try {
+                app = initializeApp(firebaseConfig);
+                auth = getAuth(app);
+                db = getFirestore(app);
+            } catch (e) {
+                console.error("Firebase initialization error:", e);
+                authStatus.textContent = "Backend connection failed.";
+            }
+        } else {
+             authStatus.textContent = "Backend not configured.";
+        }
+        
+        // --- Auth State Management ---
+        onAuthStateChanged(auth, async (user) => {
+            if (user) {
+                userId = user.uid;
+                authStatus.textContent = `Online | User ID: ${userId.substring(0, 8)}...`;
+                setupHistoryListener(userId);
+            } else {
+                try {
+                    if (initialAuthToken) {
+                        await signInWithCustomToken(auth, initialAuthToken);
+                    } else {
+                        await signInAnonymously(auth);
+                    }
+                } catch (error) {
+                    console.error("Authentication Error:", error);
+                    authStatus.textContent = "Authentication failed.";
+                }
+            }
+        });
+        
+        // --- Firestore Backend Logic ---
+        const historyContainer = document.getElementById('historyContainer');
+        
+        function setupHistoryListener(uid) {
+            const historyCollectionRef = collection(db, `artifacts/${appId}/users/${uid}/translations`);
+            const q = query(historyCollectionRef, orderBy("timestamp", "desc"));
+
+            onSnapshot(q, (snapshot) => {
+                if (snapshot.empty) {
+                    historyContainer.innerHTML = '<p class="text-gray-500 text-center py-8">No history yet. Try a translation!</p>';
+                    return;
+                }
+                historyContainer.innerHTML = '';
+                snapshot.forEach(doc => {
+                    renderHistoryItem(doc.data());
+                });
+            }, (error) => {
+                console.error("Error fetching history:", error);
+                historyContainer.innerHTML = '<p class="text-red-500 text-center py-8">Could not load history.</p>';
+            });
+        }
+
+        function renderHistoryItem(data) {
+            const item = document.createElement('div');
+            item.className = 'bg-gray-800/50 p-3 rounded-lg animate-pulse'; // Animate pulse on add
+            setTimeout(() => item.classList.remove('animate-pulse'), 500);
+
+            const typeIcon = data.type === 'text' 
+                ? `<svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 mr-2 text-cyan-400" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M4 4a2 2 0 012-2h8a2 2 0 012 2v12a1 1 0 110 2h-3a1 1 0 01-1-1v-2a1 1 0 00-1-1H9a1 1 0 00-1 1v2a1 1 0 01-1 1H4a1 1 0 110-2V4zm3 1h2v1H7V5zm0 2h2v1H7V7z" clip-rule="evenodd" /></svg>` 
+                : `<svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 mr-2 text-fuchsia-400" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M7 4a3 3 0 016 0v6a3 3 0 11-6 0V4zm5 2.5a.5.5 0 01.5.5v1a.5.5 0 01-1 0v-1a.5.5 0 01.5-.5zM8 8a.5.5 0 00-.5.5v1a.5.5 0 001 0v-1A.5.5 0 008 8zm2 0a.5.5 0 00-.5.5v1a.5.5 0 001 0v-1a.5.5 0 00-.5-.5z" clip-rule="evenodd" /></svg>`;
+
+            const date = data.timestamp?.toDate().toLocaleString() || 'Just now';
+
+            item.innerHTML = `
+                <div class="flex items-center">
+                    ${typeIcon}
+                    <p class="font-bold text-white truncate">${data.text}</p>
+                </div>
+                <p class="text-xs text-gray-400 text-right mt-1">${date}</p>
+            `;
+            historyContainer.appendChild(item);
+        }
+        
+        async function saveTranslation(text, type) {
+            if (!userId || !text.trim()) return;
+            try {
+                const historyCollectionRef = collection(db, `artifacts/${appId}/users/${userId}/translations`);
+                await addDoc(historyCollectionRef, {
+                    text: text.trim(),
+                    type: type,
+                    timestamp: serverTimestamp()
+                });
+            } catch (error) {
+                console.error("Error saving translation:", error);
+            }
+        }
+        
+        // --- Existing Front-end Logic (with minor tweaks) ---
+        
+        // DOM Elements
+        const tabButtons = document.querySelectorAll('.tab-btn');
+        const tabPanels = document.querySelectorAll('.tab-panel');
+        
+        const videoElement = document.getElementById('webcam');
+        const canvasElement = document.getElementById('outputCanvas');
+        const canvasCtx = canvasElement.getContext('2d');
+        const startButton = document.getElementById('startButton');
+        const loadingIndicator = document.getElementById('loadingIndicator');
+        const gestureOutput = document.getElementById('gestureOutput');
+        const resultContainer = document.getElementById('resultContainer');
+        let camera = null;
+
+        const textInput = document.getElementById('textInput');
+        const translateTextBtn = document.getElementById('translateTextBtn');
+        const textSignOutput = document.getElementById('textSignOutput');
+
+        const speechBtn = document.getElementById('speechBtn');
+        const speechBtnText = document.getElementById('speechBtnText');
+        const transcribedText = document.getElementById('transcribedText');
+        const speechSignOutput = document.getElementById('speechSignOutput');
+        
+        // --- Universal Data ---
+        const signLanguageMap = {
+            'a': 'https://sugggaaa.netlify.app/letters/a.png', 'b': 'https://sugggaaa.netlify.app/letters/b.png', 'c': 'https://sugggaaa.netlify.app/letters/c.png', 'd': 'https://sugggaaa.netlify.app/letters/d.png', 'e': 'https://sugggaaa.netlify.app/letters/e.png', 'f': 'https://sugggaaa.netlify.app/letters/f.png', 'g': 'https://sugggaaa.netlify.app/letters/g.png', 'h': 'https://sugggaaa.netlify.app/letters/h.png', 'i': 'https://sugggaaa.netlify.app/letters/i.png', 'j': 'https://sugggaaa.netlify.app/letters/j.png', 'k': 'https://sugggaaa.netlify.app/letters/k.png', 'l': 'https://sugggaaa.netlify.app/letters/l.png', 'm': 'https://sugggaaa.netlify.app/letters/m.png', 'n': 'https://sugggaaa.netlify.app/letters/n.png', 'o': 'https://sugggaaa.netlify.app/letters/o.png', 'p': 'https://sugggaaa.netlify.app/letters/p.png', 'q': 'https://sugggaaa.netlify.app/letters/q.png', 'r': 'https://sugggaaa.netlify.app/letters/r.png', 's': 'https://sugggaaa.netlify.app/letters/s.png', 't': 'https://sugggaaa.netlify.app/letters/t.png', 'u': 'https://sugggaaa.netlify.app/letters/u.png', 'v': 'https://sugggaaa.netlify.app/letters/v.png', 'w': 'https://sugggaaa.netlify.app/letters/w.png', 'x': 'https://sugggaaa.netlify.app/letters/x.png', 'y': 'https://sugggaaa.netlify.app/letters/y.png', 'z': 'https://sugggaaa.netlify.app/letters/z.png'
+        };
+
+        // Tab Switching
+        tabButtons.forEach(button => {
+            button.addEventListener('click', () => {
+                tabButtons.forEach(btn => btn.classList.remove('tab-active'));
+                button.classList.add('tab-active');
+                tabPanels.forEach(panel => {
+                    panel.style.display = panel.id === `${button.dataset.tab}-panel` ? 'block' : 'none';
+                    panel.classList.toggle('hidden', panel.id !== `${button.dataset.tab}-panel`);
+                });
+            });
+        });
+
+        // Gesture Recognition
+        const hands = new Hands({ locateFile: file => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}` });
+        hands.setOptions({ maxNumHands: 1, modelComplexity: 1, minDetectionConfidence: 0.6, minTrackingConfidence: 0.6 });
+        hands.onResults(onResults);
+        hands.initialize().then(() => {
+            loadingIndicator.classList.add('hidden');
+            startButton.classList.remove('hidden');
+        });
+        
+        startButton.addEventListener('click', () => {
+            startButton.classList.add('hidden');
+            resultContainer.classList.remove('hidden');
+            camera = new Camera(videoElement, { onFrame: async () => await hands.send({ image: videoElement }), width: 1280, height: 720 });
+            camera.start();
+        });
+
+        function onResults(results) {
+            canvasCtx.save();
+            canvasCtx.clearRect(0, 0, canvasElement.width, canvasElement.height);
+            canvasCtx.drawImage(results.image, 0, 0, canvasElement.width, canvasElement.height);
+            let detectedGesture = "Searching...";
+            if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+                results.multiHandLandmarks.forEach(landmarks => {
+                    drawConnectors(canvasCtx, landmarks, HAND_CONNECTIONS, { color: '#FFFFFF', lineWidth: 2 });
+                    drawLandmarks(canvasCtx, landmarks, { color: '#06b6d4', lineWidth: 1, radius: 4 });
+                });
+                detectedGesture = classifyGesture(results.multiHandLandmarks[0]);
+            } else {
+                detectedGesture = "No hand detected";
+            }
+            gestureOutput.textContent = detectedGesture;
+            canvasCtx.restore();
+        }
+
+        function classifyGesture(landmarks) {
+            if (!landmarks) return "No hand detected";
+            const [thumbTip, indexTip, middleTip, ringTip, pinkyTip] = [landmarks[4], landmarks[8], landmarks[12], landmarks[16], landmarks[20]];
+            const [thumbPip, indexPip, middlePip, ringPip, pinkyPip] = [landmarks[3], landmarks[6], landmarks[10], landmarks[14], landmarks[18]];
+
+            const isThumbsUp = thumbTip.y < thumbPip.y && indexTip.y > indexPip.y && middleTip.y > middlePip.y && ringTip.y > ringPip.y && pinkyTip.y > pinkyPip.y;
+            if (isThumbsUp) return "Thumbs Up 👍";
+            const isPeace = indexTip.y < indexPip.y && middleTip.y < middlePip.y && ringTip.y > ringPip.y && pinkyTip.y > pinkyPip.y && thumbTip.y > thumbPip.y;
+            if (isPeace) return "Peace Sign ✌️";
+            const isFist = indexTip.y > indexPip.y && middleTip.y > middlePip.y && ringTip.y > ringPip.y && pinkyTip.y > pinkyPip.y;
+            if (isFist) return "Fist ✊";
+            const isOpenPalm = indexTip.y < indexPip.y && middleTip.y < middlePip.y && ringTip.y < ringPip.y && pinkyTip.y < pinkyPip.y;
+            if (isOpenPalm) return "Open Palm 🖐️";
+            return "Unknown Gesture";
+        }
+        
+        // Text/Speech to Sign Rendering
+        function renderSigns(text, outputElement) {
+            outputElement.innerHTML = '';
+            if (!text.trim()) {
+                outputElement.innerHTML = `<p class="text-gray-500">Signs appear here...</p>`;
+                return;
+            }
+            for (const char of text.toLowerCase()) {
+                if (signLanguageMap[char]) {
+                    const img = document.createElement('img');
+                    img.src = signLanguageMap[char];
+                    img.alt = `Sign for ${char}`;
+                    img.className = 'sign-image w-20 h-20 md:w-24 md:h-24 object-contain bg-gray-900/50 p-1 rounded-lg shadow-md';
+                    outputElement.appendChild(img);
+                } else if (char === ' ') {
+                    outputElement.appendChild(document.createElement('div')).className = 'w-10';
+                }
+            }
+        }
+        
+        translateTextBtn.addEventListener('click', () => {
+            const text = textInput.value;
+            renderSigns(text, textSignOutput);
+            saveTranslation(text, 'text');
+        });
+
+        // Speech Recognition
+        const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+        let recognition;
+        if (SpeechRecognition) {
+            recognition = new SpeechRecognition();
+            recognition.continuous = true;
+            recognition.interimResults = true;
+            recognition.lang = 'en-US';
+
+            recognition.onresult = (event) => {
+                let finalTranscript = '';
+                for (let i = event.resultIndex; i < event.results.length; ++i) {
+                    if (event.results[i].isFinal) {
+                        finalTranscript += event.results[i][0].transcript;
+                    } else {
+                        transcribedText.textContent = event.results[i][0].transcript;
+                    }
+                }
+                if (finalTranscript) {
+                    transcribedText.textContent = finalTranscript;
+                    renderSigns(finalTranscript, speechSignOutput);
+                    saveTranslation(finalTranscript, 'speech');
+                }
+            };
+
+            speechBtn.addEventListener('click', () => {
+                if (speechBtnText.textContent.includes('Start')) {
+                    recognition.start();
+                    speechBtnText.textContent = 'Stop Listening';
+                    speechBtn.classList.add('animate-pulse');
+                } else {
+                    recognition.stop();
+                    speechBtnText.textContent = 'Start Listening';
+                    speechBtn.classList.remove('animate-pulse');
+                }
+            });
+        } else {
+            speechBtn.disabled = true;
+            speechBtnText.textContent = 'Not Supported';
+        }
+    </script>
+</body>
+</html>
+
